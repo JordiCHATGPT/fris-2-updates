@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "0.1.32-dev",
-  "downloadUrl": "https://raw.githubusercontent.com/JordiCHATGPT/fris-2-updates/main/downloads/fris-2.0-v0.1.32-dev.apk",
-  "notes": "Launchericoon gecorrigeerd: net als BIO!logisch rechtstreeks als ronde vector-drawable opgebouwd, zonder vierkante bitmap. Geen wijzigingen aan lessen, herhaling, navigatie of opgeslagen voortgang."
+  "versionCode": 34,
+  "versionName": "0.1.33-dev",
+  "downloadUrl": "https://raw.githubusercontent.com/JordiCHATGPT/fris-2-updates/main/downloads/fris-2.0-v0.1.33-dev.apk",
+  "notes": "Nieuw: een onderbroken oefenronde kun je later hervatten, je voortgang kun je bewaren als bestand (Instellingen > Voortgang bewaren), en antwoorden worden soepeler nagekeken (ae/oe/ue/ss telt als goed, kleine tikfout = \"Bijna goed\"). Eerste versie met de nieuwe vaste sleutel: eenmalig de oude app verwijderen en deze opnieuw installeren."
 }
