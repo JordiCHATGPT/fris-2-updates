@@ -1,0 +1,53 @@
+name: Publish FRIS 0.1.35 verified icon build
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-fris-0135.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify exact tested Android artifact
+        env:
+          ARTIFACT_URL: 'https://sdmntprnortheu.oaiusercontent.com/files/00000000-03b8-91f4-ba04-091a7a27e5c5/raw?se=2026-12-29T09%3A55%3A54Z&sp=r&sv=2026-06-06&sr=b&scid=5b7056bd-4d8a-4250-86dd-b9adaa13bccf&skoid=c30e7ce7-1f51-4051-a377-288cdba21c02&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-29T09%3A01%3A36Z&ske=2026-12-30T09%3A01%3A36Z&sks=b&skv=2026-06-06&sig=V6QERB4dTnbXT9AYPu4wJBcOIW1MJZvxZRpJUxMhpTM%3D'
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 --max-time 180 "$ARTIFACT_URL" -o artifact.zip
+          echo "6e910d0afcf62ae878425bc2fe12d30d5bbccd6c2617fbeb537ba058c56019cf  artifact.zip" | sha256sum -c -
+          unzip -o artifact.zip app-debug.apk
+          mkdir -p downloads
+          APK=downloads/fris-2.0-v0.1.35-dev.apk
+          mv app-debug.apk "$APK"
+          rm artifact.zip
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | tee /tmp/fris-cert.txt
+          grep -Fi 'bbc35a318c692be36b79e6445bdc0a2bcbe8359ec841d6ba4d2ac9f12f9649bc' /tmp/fris-cert.txt
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 1 > /tmp/fris-badging.txt
+          grep -F "package: name='nl.fris2.app' versionCode='36' versionName='0.1.35-dev'" /tmp/fris-badging.txt
+          sha256sum "$APK"
+      - name: Publish APK and update manifest atomically
+        run: |
+          python3 - <<'PY'
+          import json, hashlib
+          from pathlib import Path
+          manifest=Path('update.json')
+          assert json.loads(manifest.read_text())['versionCode']==35
+          apk=Path('downloads/fris-2.0-v0.1.35-dev.apk')
+          manifest.write_text(json.dumps({
+            'versionCode':36,
+            'versionName':'0.1.35-dev',
+            'downloadUrl':'https://raw.githubusercontent.com/JordiCHATGPT/fris-2-updates/main/downloads/fris-2.0-v0.1.35-dev.apk',
+            'notes':'Nieuw FRIS! Duits Android-icoon: marineblauw, goudgele ring, afgeronde Duitse vlag, rood uitroepteken op letterhoogte en lichtgoud Duits. Geen wijziging in leerinhoud of voortgang.',
+            'sha256':hashlib.sha256(apk.read_bytes()).hexdigest()
+          },indent=2,ensure_ascii=False)+'\n')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json downloads/fris-2.0-v0.1.35-dev.apk
+          git commit -m "Publish tested FRIS 0.1.35-dev launcher icon"
+          git push
