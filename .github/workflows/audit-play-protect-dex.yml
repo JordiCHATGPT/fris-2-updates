@@ -1,0 +1,53 @@
+name: Compare executable instructions in both FRIS APKs
+on:
+  push:
+    branches: ['audit/play-protect-37']
+    paths: ['.github/workflows/audit-play-protect-dex.yml']
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disassemble changed DEX files without running them
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          DEXDUMP="$(find "$SDK_ROOT/build-tools" -type f -name dexdump | sort -V | tail -n 1)"
+          test -x "$DEXDUMP"
+          mkdir -p /tmp/dex-audit
+          for v in 0.1.35-dev 0.1.36-dev; do
+            for dex in classes5 classes7; do
+              unzip -p "downloads/fris-2.0-v$v.apk" "$dex.dex" > "/tmp/dex-audit/$v-$dex.dex"
+              "$DEXDUMP" -d "/tmp/dex-audit/$v-$dex.dex" > "/tmp/dex-audit/$v-$dex.txt"
+            done
+          done
+          python3 - <<'PY'
+          import pathlib,re,difflib,json
+          result={}
+          def normalize(x):
+              lines=[]
+              for line in x.splitlines():
+                  if '|' in line and re.match(r'^\s*[0-9a-f]{6,8}:',line):
+                      line=line.split('|',1)[1]
+                      line=re.sub(r'^\[[0-9a-f]+\]\s*','',line)
+                      line=re.sub(r'^[0-9a-f]+:\s*','',line)
+                  line=re.sub(r'\s*// (?:string|type|method|field|proto|callsite)@[0-9a-f]+','',line)
+                  if line.startswith(('Processing ','Opened ')):continue
+                  lines.append(line)
+              return lines
+          for dex in ('classes5','classes7'):
+              old,new=[normalize(pathlib.Path('/tmp/dex-audit/'+v+'-'+dex+'.txt').read_text(errors='replace')) for v in ('0.1.35-dev','0.1.36-dev')]
+              diff=list(difflib.unified_diff(old,new,fromfile='36/'+dex,tofile='37/'+dex,n=2,lineterm=''))
+              result[dex]={'lines_old':len(old),'lines_new':len(new),'diff_lines':len(diff),'diff':diff[:1500],'truncated':len(diff)>1500}
+          pathlib.Path('audit-play-protect-dex.json').write_text(json.dumps(result,indent=2)+'\n')
+          for k,v in result.items(): print(k,'diff lines',v['diff_lines'])
+          PY
+      - name: Preserve audit evidence only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audit-play-protect-dex.json
+          git commit -m "Compare disassembled DEX instructions"
+          git push origin HEAD:refs/heads/audit/play-protect-37
