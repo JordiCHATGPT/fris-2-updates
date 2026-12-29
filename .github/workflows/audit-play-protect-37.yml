@@ -1,0 +1,59 @@
+name: Audit published APKs for Play Protect report
+on:
+  push:
+    branches: ['audit/play-protect-37']
+    paths: ['.github/workflows/audit-play-protect-37.yml']
+permissions:
+  contents: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect both public APK archives without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1 | xargs dirname)"
+          mkdir -p /tmp/apk-audit
+          for v in 0.1.35-dev 0.1.36-dev; do
+            f="downloads/fris-2.0-v$v.apk"
+            "$BT/apksigner" verify --verbose --print-certs "$f" > "/tmp/apk-audit/$v.signature"
+            "$BT/aapt" dump badging "$f" > "/tmp/apk-audit/$v.badging"
+            "$BT/aapt" dump permissions "$f" > "/tmp/apk-audit/$v.permissions"
+            "$BT/aapt" dump xmltree "$f" AndroidManifest.xml > "/tmp/apk-audit/$v.manifest"
+          done
+          python3 - <<'PY'
+          import hashlib, zipfile, pathlib, json, difflib, collections
+          versions=['0.1.35-dev','0.1.36-dev']
+          expected=['d0f2204f120bf1fe9c692107b24ea69b00c1f2e363b0cc6fcb1c4d6fa549e2c6','e051eb039f5a4914ee58ecbee56eb25d41667945bde44aab50b6ec4fa44cdd09']
+          report={'apks':{}}
+          entries=[]
+          for v, exp in zip(versions,expected):
+              f=pathlib.Path('downloads/fris-2.0-v'+v+'.apk')
+              data=f.read_bytes()
+              actual=hashlib.sha256(data).hexdigest()
+              with zipfile.ZipFile(f) as z:
+                  bad=z.testzip()
+                  names=z.namelist()
+                  hashes={n:hashlib.sha256(z.read(n)).hexdigest() for n in names if not n.endswith('/')}
+                  report['apks'][v]={'bytes':len(data),'sha256':actual,'matches_recorded_sha256':actual==exp,'zip_integrity':bad is None,'duplicate_zip_names':[n for n,c in collections.Counter(names).items() if c>1],'entries':len(hashes),'signature':pathlib.Path('/tmp/apk-audit/'+v+'.signature').read_text(),'badging':pathlib.Path('/tmp/apk-audit/'+v+'.badging').read_text(),'permissions':pathlib.Path('/tmp/apk-audit/'+v+'.permissions').read_text(),'dex_hashes':{n:h for n,h in hashes.items() if n.startswith('classes') and n.endswith('.dex')}}
+                  entries.append(hashes)
+          a,b=entries
+          report['added']=sorted(b.keys()-a.keys())
+          report['removed']=sorted(a.keys()-b.keys())
+          report['changed']=sorted(k for k in a.keys()&b.keys() if a[k]!=b[k])
+          am,bm=[pathlib.Path('/tmp/apk-audit/'+v+'.manifest').read_text().splitlines() for v in versions]
+          report['manifest_diff']=list(difflib.unified_diff(am,bm,fromfile=versions[0],tofile=versions[1],lineterm=''))
+          report['scope']='Static comparison of exact published APK binaries. Not a malware scan or a Google classification result.'
+          pathlib.Path('audit-play-protect-37.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps({k:v for k,v in report.items() if k!='apks'},indent=2))
+          PY
+      - name: Store audit evidence on the isolated audit branch only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audit-play-protect-37.json
+          git commit -m "Record APK integrity and binary comparison"
+          git push origin HEAD:refs/heads/audit/play-protect-37
