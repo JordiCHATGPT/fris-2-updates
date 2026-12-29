@@ -1,0 +1,61 @@
+name: Stage tested FRIS 0.1.37 candidate (keep automatic updates paused)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stage-fris-0137-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify exact tested candidate artifact
+        env:
+          ARTIFACT_URL: "https://sdmntprnortheu.oaiusercontent.com/files/00000000-e660-91f4-a8f1-234768eba774/raw?se=2026-12-29T12%3A43%3A46Z&sp=r&sv=2026-06-06&sr=b&scid=2b2d0a78-eb95-47ac-a897-aedf9a78ee1d&skoid=c30e7ce7-1f51-4051-a377-288cdba21c02&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-29T00%3A53%3A46Z&ske=2026-12-30T00%3A53%3A46Z&sks=b&skv=2026-06-06&sig=VgBaCZLeU7lDQXw4fr7w5Q41B8ZxTG46EPb6azAqRXY%3D"
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location "$ARTIFACT_URL" -o /tmp/fris.zip
+          echo 'd14f1b20ae0446451df14dc651738702b986e620f8814e6fb02b29d4317cb8f8  /tmp/fris.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/fris.zip') as z:
+              members=[n for n in z.namelist() if not n.endswith('/')]
+              assert len(members)==1 and members[0].endswith('app-release.apk'), members
+              with open('/tmp/fris.apk','wb') as f: f.write(z.read(members[0]))
+          PY
+          echo '240c791302f60434dca065b79235a5c5ec3b4643ac39adfeafdcb2dccd4b2123  /tmp/fris.apk' | sha256sum -c -
+      - name: Verify published binary identity, package and production flags
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1 | xargs dirname)"
+          "$BT/apksigner" verify --print-certs /tmp/fris.apk > /tmp/signature.txt
+          CERT="$(grep 'certificate SHA-256 digest:' /tmp/signature.txt | awk '{print $NF}')"
+          test "$CERT" = bbc35a318c692be36b79e6445bdc0a2bcbe8359ec841d6ba4d2ac9f12f9649bc
+          "$BT/aapt" dump badging /tmp/fris.apk > /tmp/badging.txt
+          grep -F "package: name='nl.fris2.app' versionCode='38' versionName='0.1.37'" /tmp/badging.txt
+          if grep -Fq 'application-debuggable' /tmp/badging.txt; then exit 1; fi
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/fris.apk') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(set(z.namelist()))
+          PY
+      - name: Stage candidate only; preserve paused update manifest
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,json,shutil
+          m=json.loads(pathlib.Path('update.json').read_text())
+          assert m['paused'] is True and m['versionCode']==0
+          p=pathlib.Path('downloads/fris-2.0-v0.1.37.apk')
+          assert not p.exists()
+          shutil.copyfile('/tmp/fris.apk',p)
+          print('Candidate bytes:',p.stat().st_size)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/fris-2.0-v0.1.37.apk
+          git commit -m "Stage verified 0.1.37 for Jordi's device acceptance (automatic updates paused)"
+          git push origin main
