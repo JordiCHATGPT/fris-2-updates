@@ -1,7 +1,11 @@
 {
-  "versionCode": 37,
-  "versionName": "0.1.36-dev",
-  "downloadUrl": "https://raw.githubusercontent.com/JordiCHATGPT/fris-2-updates/main/downloads/fris-2.0-v0.1.36-dev.apk",
-  "notes": "Definitief FRIS! Duits Android-icoon: goudgele ring verder naar binnen, optisch gecentreerde belettering, gelijke letterhoogte. Geen wijzigingen in leerinhoud of voortgang.",
-  "sha256": "e051eb039f5a4914ee58ecbee56eb25d41667945bde44aab50b6ec4fa44cdd09"
+  "versionCode": 0,
+  "versionName": "Tijdelijk gepauzeerd",
+  "paused": true,
+  "notes": "APK-updates tijdelijk gepauzeerd vanwege Play Protect-melding. Geen downgrade of installatie nodig.",
+  "lastPublished": {
+    "versionCode": 37,
+    "versionName": "0.1.36-dev",
+    "sha256": "e051eb039f5a4914ee58ecbee56eb25d41667945bde44aab50b6ec4fa44cdd09"
+  }
 }
